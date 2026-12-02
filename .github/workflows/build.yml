@@ -1,19 +1,49 @@
-name: Build exe
+name: Build & Release
+
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
+    tags: ["v*"]          # đẩy tag v1.2.0 -> tự build + phát hành
+  workflow_dispatch:      # hoặc bấm chạy tay để thử build
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: build.bat
+
+      - name: Ghi phiên bản và kho GitHub vào app
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = if ($tag -like "v*") { $tag.Substring(1) } else { "0.0.0-dev" }
+          @{ version = $ver; repo = "${{ github.repository }}" } | ConvertTo-Json | Set-Content version.json -Encoding utf8
+
+      - name: Build
         shell: cmd
+        run: build.bat
+
+      - name: Nén
+        shell: pwsh
+        run: Compress-Archive -Path dist/AIVideoEditor/* -DestinationPath AIVideoEditor-windows.zip
+
       - uses: actions/upload-artifact@v4
         with:
           name: AIVideoEditor-windows
-          path: dist/AIVideoEditor
+          path: AIVideoEditor-windows.zip
+
+      - name: Đăng lên Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "${{ github.ref_name }}" 2>$null
+          if ($LASTEXITCODE -ne 0) { gh release create "${{ github.ref_name }}" --title "${{ github.ref_name }}" --generate-notes }
+          gh release upload "${{ github.ref_name }}" AIVideoEditor-windows.zip --clobber

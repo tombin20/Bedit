@@ -1,4 +1,5 @@
 flask
 faster-whisper
+numpy
 pyinstaller
 pywebview
